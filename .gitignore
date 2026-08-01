@@ -1,0 +1,8 @@
+# Snapshots contain your real browsing session — never commit them.
+data/*.json
+data/*.log
+data/*.tmp
+
+__pycache__/
+*.pyc
+.DS_Store
