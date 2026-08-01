@@ -75,16 +75,27 @@ def _flatten_safari(node, out):
 
 
 def _collect_safari(plist):
+    """Return (folders, loose_bookmarks).
+
+    Safari allows bookmarks to sit at the top level with no enclosing folder;
+    those are returned separately so they do not end up wrapped in a folder
+    with a blank name on the Chrome side.
+    """
     folders = []
+    loose = []
     for child in plist.get("Children", []):
-        title = child.get("Title", "")
-        if title == "com.apple.ReadingList":
+        if child.get("Title") == "com.apple.ReadingList":
+            continue
+        if child.get("WebBookmarkType") == "WebBookmarkTypeLeaf":
+            leaf = _safari_leaf(child)
+            if leaf:
+                loose.append(leaf)
             continue
         items = []
         _flatten_safari(child, items)
         if items:
-            folders.append((title if title not in SAFARI_ROOTS else title, items))
-    return folders
+            folders.append((child.get("Title") or "Untitled", items))
+    return folders, loose
 
 
 def _read_chrome():
@@ -133,8 +144,8 @@ def _chrome_is_running():
 
 def safari_to_chrome(dry_run=False):
     plist = _read_safari()
-    folders = _collect_safari(plist)
-    total = sum(len(items) for _, items in folders)
+    folders, loose = _collect_safari(plist)
+    total = sum(len(items) for _, items in folders) + len(loose)
     if not total:
         raise BookmarkError("Found no Safari bookmarks to import.")
 
@@ -166,17 +177,20 @@ def safari_to_chrome(dry_run=False):
         next_id += 1
         return value
 
+    def url_node(item):
+        return {
+            "date_added": now,
+            "guid": str(uuid.uuid4()),
+            "id": new_id(),
+            "name": item["name"],
+            "type": "url",
+            "url": item["url"],
+        }
+
     children = []
     for title, items in folders:
         children.append({
-            "children": [{
-                "date_added": now,
-                "guid": str(uuid.uuid4()),
-                "id": new_id(),
-                "name": item["name"],
-                "type": "url",
-                "url": item["url"],
-            } for item in items],
+            "children": [url_node(item) for item in items],
             "date_added": now,
             "date_modified": now,
             "guid": str(uuid.uuid4()),
@@ -184,6 +198,9 @@ def safari_to_chrome(dry_run=False):
             "name": title,
             "type": "folder",
         })
+
+    # Loose bookmarks go straight into the import folder, unwrapped.
+    children.extend(url_node(item) for item in loose)
 
     other["children"].append({
         "children": children,
