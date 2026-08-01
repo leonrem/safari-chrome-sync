@@ -69,6 +69,59 @@ def cmd_status(args):
     return 0
 
 
+def cmd_groups(args):
+    import tabgroups
+
+    try:
+        groups = tabgroups.read_groups()
+    except tabgroups.TabGroupError as exc:
+        print("Error: %s" % exc, file=sys.stderr)
+        return 1
+
+    if not groups:
+        print("No Safari tab groups found.")
+        return 0
+
+    for group in groups:
+        print("%-28s %d tabs" % (group["name"], len(group["tabs"])))
+        if args.verbose:
+            for tab in group["tabs"]:
+                print("    %s" % (tab["title"] or tab["url"]))
+    print("\n%d groups, %d tabs total."
+          % (len(groups), sum(len(g["tabs"]) for g in groups)))
+    return 0
+
+
+def cmd_open_group(args):
+    import tabgroups
+
+    target = ALIASES[args.target]
+    try:
+        group = tabgroups.find_group(args.name)
+    except tabgroups.TabGroupError as exc:
+        print("Error: %s" % exc, file=sys.stderr)
+        return 1
+
+    if not group["tabs"]:
+        print("Tab group %r is empty." % group["name"])
+        return 0
+
+    urls = [t["url"] for t in group["tabs"]]
+    truncated = len(urls) > args.limit
+    urls = urls[:args.limit]
+
+    verb = "Would open" if args.dry_run else "Opening"
+    print("%s %d tabs from %r in %s:" % (verb, len(urls), group["name"], target))
+    for tab in group["tabs"][:args.limit]:
+        print("  %s" % (tab["title"] or tab["url"]))
+
+    if not args.dry_run:
+        browsers.open_tabs(target, urls)
+    if truncated:
+        print("\nStopped at --limit %d." % args.limit)
+    return 0
+
+
 def cmd_bookmarks(args):
     import bookmarks
 
@@ -104,6 +157,18 @@ def main():
     sub.add_parser("status", help="show what is stored and what is live").set_defaults(
         func=cmd_status
     )
+
+    groups_cmd = sub.add_parser("groups", help="list Safari tab groups")
+    groups_cmd.add_argument("-v", "--verbose", action="store_true", help="list each tab")
+    groups_cmd.set_defaults(func=cmd_groups)
+
+    open_group = sub.add_parser("open-group", help="open a Safari tab group in a browser")
+    open_group.add_argument("name", help="tab group name (partial match allowed)")
+    open_group.add_argument("target", choices=["safari", "chrome"], nargs="?",
+                            default="chrome")
+    open_group.add_argument("--limit", type=int, default=50)
+    open_group.add_argument("--dry-run", action="store_true")
+    open_group.set_defaults(func=cmd_open_group)
 
     bookmarks_cmd = sub.add_parser("bookmarks", help="import Safari bookmarks into Chrome")
     bookmarks_cmd.add_argument("--dry-run", action="store_true")

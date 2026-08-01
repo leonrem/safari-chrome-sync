@@ -46,8 +46,9 @@ def _read_safari():
     except PermissionError:
         raise BookmarkError(
             "Cannot read Safari's bookmarks (macOS blocks ~/Library/Safari).\n"
-            "Grant Full Disk Access to your terminal: System Settings > Privacy & "
-            "Security > Full Disk Access, then restart the terminal."
+            "Grant Full Disk Access under System Settings > Privacy & Security > "
+            "Full Disk Access to whichever app runs this command -- Terminal, "
+            "iTerm, or Claude -- then fully quit and reopen that app."
         )
     except FileNotFoundError:
         raise BookmarkError("No Safari bookmarks file at %s" % SAFARI_BOOKMARKS)

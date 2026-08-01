@@ -6,8 +6,9 @@ A background job snapshots your open tabs from both browsers every 30 minutes
 into `data/tabs.json`. One command reopens that session in whichever browser
 you are in, in a window of its own, skipping anything already open.
 
-Bookmarks can be imported one-way from Safari into Chrome. Passwords are
-intentionally out of scope — see [docs/passwords.md](docs/passwords.md).
+Safari Tab Groups can be listed and opened in Chrome, and bookmarks imported
+one-way from Safari into Chrome. Passwords are intentionally out of scope —
+see [docs/passwords.md](docs/passwords.md).
 
 ## Requirements
 
@@ -64,6 +65,29 @@ Safari private windows are not scriptable by macOS in the first place.
 **There is a `--limit` (default 50)** so a large snapshot cannot flood you with
 hundreds of tabs by accident.
 
+## Safari Tab Groups → Chrome
+
+```bash
+python3 src/sync.py groups              # list your tab groups
+python3 src/sync.py groups -v           # ...and every tab in them
+python3 src/sync.py open-group Numerai         # open it in Chrome (default)
+python3 src/sync.py open-group Numerai safari  # or back into Safari
+python3 src/sync.py open-group "Blog building" --dry-run
+```
+
+The group name is matched loosely — `numerai` finds `Numerai`. If a fragment
+matches more than one group you get told which, rather than a guess.
+
+Tab groups are read **live** from Safari, not from the snapshot, so they are
+always current. They also need **Full Disk Access** (same grant as bookmarks).
+
+Why this reads a database instead of using AppleScript: Safari exposes no
+scripting interface for Tab Groups at all — the term does not parse. The data
+comes from `SafariTabs.db` inside Safari's sandbox container. Note that the
+`LastSession.plist` and `CloudTabs.db` files in `~/Library/Safari` look like
+the right source but are stale leftovers; the live store is the container copy.
+It is opened read-only, and this project never writes to it.
+
 ## Bookmarks (Safari → Chrome, one-way)
 
 ```bash
@@ -79,8 +103,11 @@ existing Chrome bookmarks file is backed up next to itself before any write.
 Two constraints, both unavoidable:
 
 - **Reading Safari bookmarks needs Full Disk Access.** macOS protects
-  `~/Library/Safari`. Grant it to your terminal under *System Settings >
-  Privacy & Security > Full Disk Access* and restart the terminal.
+  `~/Library/Safari`. Grant it under *System Settings > Privacy & Security >
+  Full Disk Access* to the app that actually runs the command — Terminal,
+  iTerm, or an editor with an embedded terminal — then fully quit and reopen
+  that app. Granting it to the wrong app is the usual reason this keeps
+  failing.
 - **Chrome must be quit.** Chrome holds bookmarks in memory and rewrites the
   file on exit, so it would discard an import performed while running.
 
