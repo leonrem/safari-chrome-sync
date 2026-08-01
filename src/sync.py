@@ -126,7 +126,9 @@ def cmd_bookmarks(args):
     import bookmarks
 
     try:
-        result = bookmarks.safari_to_chrome(dry_run=args.dry_run)
+        result = bookmarks.safari_to_chrome(
+            dry_run=args.dry_run, include_groups=args.groups
+        )
     except bookmarks.BookmarkError as exc:
         print("Error: %s" % exc, file=sys.stderr)
         return 1
@@ -134,6 +136,10 @@ def cmd_bookmarks(args):
     verb = "Would import" if args.dry_run else "Imported"
     print("%s %d Safari bookmarks into Chrome's \"%s\" folder."
           % (verb, result["count"], bookmarks.IMPORT_FOLDER))
+    if result.get("groups"):
+        print("%s %d tab groups (%d tabs) into \"%s\"."
+              % (verb, result["groups"], result["group_tabs"],
+                 bookmarks.GROUPS_FOLDER))
     if result.get("backup"):
         print("Chrome bookmarks backed up to %s" % result["backup"])
     return 0
@@ -172,6 +178,8 @@ def main():
 
     bookmarks_cmd = sub.add_parser("bookmarks", help="import Safari bookmarks into Chrome")
     bookmarks_cmd.add_argument("--dry-run", action="store_true")
+    bookmarks_cmd.add_argument("--groups", action="store_true",
+                               help="also import tab groups as bookmark folders")
     bookmarks_cmd.set_defaults(func=cmd_bookmarks)
 
     args = parser.parse_args()

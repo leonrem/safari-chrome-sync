@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime, timezone
 
 IMPORT_FOLDER = "Safari"
+GROUPS_FOLDER = "Safari Tab Groups"
 
 SAFARI_BOOKMARKS = os.path.expanduser("~/Library/Safari/Bookmarks.plist")
 CHROME_BOOKMARKS = os.path.expanduser(
@@ -142,15 +143,37 @@ def _chrome_is_running():
     return browsers.is_running(browsers.CHROME)
 
 
-def safari_to_chrome(dry_run=False):
+def _collect_groups():
+    """Safari Tab Groups, shaped like bookmark folders."""
+    import tabgroups
+
+    try:
+        groups = tabgroups.read_groups()
+    except tabgroups.TabGroupError as exc:
+        raise BookmarkError(str(exc))
+    return [
+        (g["name"], [{"name": t["title"], "url": t["url"]} for t in g["tabs"]])
+        for g in groups
+    ]
+
+
+def safari_to_chrome(dry_run=False, include_groups=False):
     plist = _read_safari()
     folders, loose = _collect_safari(plist)
     total = sum(len(items) for _, items in folders) + len(loose)
     if not total:
         raise BookmarkError("Found no Safari bookmarks to import.")
 
+    groups = _collect_groups() if include_groups else []
+    group_total = sum(len(items) for _, items in groups)
+
     if dry_run:
-        return {"count": total, "backup": None}
+        return {
+            "count": total,
+            "groups": len(groups),
+            "group_tabs": group_total,
+            "backup": None,
+        }
 
     if _chrome_is_running():
         raise BookmarkError(
@@ -163,9 +186,12 @@ def safari_to_chrome(dry_run=False):
     other = roots["other"]
     other.setdefault("children", [])
 
-    # Drop a previous import so re-running replaces rather than duplicates.
+    # Drop previous imports so re-running replaces rather than duplicates.
+    replaced = {IMPORT_FOLDER}
+    if include_groups:
+        replaced.add(GROUPS_FOLDER)
     other["children"] = [
-        c for c in other["children"] if c.get("name") != IMPORT_FOLDER
+        c for c in other["children"] if c.get("name") not in replaced
     ]
 
     now = _chrome_timestamp()
@@ -187,18 +213,18 @@ def safari_to_chrome(dry_run=False):
             "url": item["url"],
         }
 
-    children = []
-    for title, items in folders:
-        children.append({
+    def folder_node(name, items):
+        return {
             "children": [url_node(item) for item in items],
             "date_added": now,
             "date_modified": now,
             "guid": str(uuid.uuid4()),
             "id": new_id(),
-            "name": title,
+            "name": name,
             "type": "folder",
-        })
+        }
 
+    children = [folder_node(title, items) for title, items in folders]
     # Loose bookmarks go straight into the import folder, unwrapped.
     children.extend(url_node(item) for item in loose)
 
@@ -212,6 +238,17 @@ def safari_to_chrome(dry_run=False):
         "type": "folder",
     })
 
+    if groups:
+        other["children"].append({
+            "children": [folder_node(name, items) for name, items in groups],
+            "date_added": now,
+            "date_modified": now,
+            "guid": str(uuid.uuid4()),
+            "id": new_id(),
+            "name": GROUPS_FOLDER,
+            "type": "folder",
+        })
+
     chrome["checksum"] = _checksum(roots)
 
     backup = "%s.backup-%s" % (CHROME_BOOKMARKS, datetime.now().strftime("%Y%m%d-%H%M%S"))
@@ -222,4 +259,9 @@ def safari_to_chrome(dry_run=False):
         json.dump(chrome, handle, indent=3)
     os.replace(tmp, CHROME_BOOKMARKS)
 
-    return {"count": total, "backup": backup}
+    return {
+        "count": total,
+        "groups": len(groups),
+        "group_tabs": group_total,
+        "backup": backup,
+    }

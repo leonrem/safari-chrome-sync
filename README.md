@@ -93,12 +93,21 @@ It is opened read-only, and this project never writes to it.
 ```bash
 python3 src/sync.py bookmarks --dry-run   # count what would be imported
 python3 src/sync.py bookmarks             # import (Chrome must be quit)
+python3 src/sync.py bookmarks --groups    # also import tab groups as folders
 ```
 
+`--groups` adds a second folder, **Other bookmarks → Safari Tab Groups**, with
+one subfolder per tab group and every tab as a clickable bookmark. This is a
+snapshot taken at import time — changing a tab group in Safari does not update
+these folders until you re-run the command. Use `open-group` when you want the
+current contents instead.
+
 Safari bookmarks are imported into a single **"Safari"** folder inside Chrome's
-*Other bookmarks*. That folder is replaced on each run, so re-running updates
-rather than duplicates, and your Chrome bookmarks are never modified. The
-existing Chrome bookmarks file is backed up next to itself before any write.
+*Other bookmarks* — note that this is not the bookmarks bar, so look under
+*Other bookmarks* (or `chrome://bookmarks`) rather than along the top of the
+window. That folder is replaced on each run, so re-running updates rather than
+duplicates, and your Chrome bookmarks are never modified. The existing Chrome
+bookmarks file is backed up next to itself before any write.
 
 Two constraints, both unavoidable:
 
