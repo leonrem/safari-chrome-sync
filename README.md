@@ -7,8 +7,9 @@ into `data/tabs.json`. One command reopens that session in whichever browser
 you are in, in a window of its own, skipping anything already open.
 
 Safari Tab Groups can be listed and opened in Chrome, and bookmarks imported
-one-way from Safari into Chrome. Passwords are intentionally out of scope —
-see [docs/passwords.md](docs/passwords.md).
+one-way from Safari into Chrome. Passwords and history are intentionally out of
+scope — see [docs/passwords.md](docs/passwords.md) and *History* below for what
+to use instead.
 
 ## Requirements
 
@@ -124,6 +125,31 @@ The sync is one-way by design. Safari's AppleScript interface has no API for
 creating bookmarks, and writing `Bookmarks.plist` directly gets overwritten by
 Safari on quit — so Chrome → Safari cannot be done reliably and is not
 attempted here.
+
+## History: use Chrome's own importer
+
+History is deliberately not handled by this project. Chrome already ships an
+importer that reads Safari's history directly, and it writes Chrome's history
+database correctly by construction:
+
+**Chrome > File > Import Bookmarks and Settings… > Safari > tick Browsing
+History > Import**
+
+Two things to know:
+
+- **Untick "Favorites/Bookmarks"** if you already ran `sync.py bookmarks`, or
+  you will end up with two copies of the same bookmarks.
+- **Chrome needs Full Disk Access too.** If Safari is missing from the dropdown
+  or the import comes back empty, grant it under *System Settings > Privacy &
+  Security > Full Disk Access* and restart Chrome. This is the same permission
+  wall as the rest of this project, just applied to Chrome instead.
+
+A scripted version was considered and rejected. Chrome's `History` file is a
+live SQLite database with linked `urls` and `visits` tables plus autocomplete
+ranking data. Unlike the bookmarks file — a single JSON blob whose checksum can
+be verified exactly — a malformed history write fails quietly, degrading
+omnibox suggestions or prompting Chrome to rebuild the file. The built-in
+importer is not worth replacing.
 
 ## Uninstall
 
