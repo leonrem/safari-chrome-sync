@@ -27,16 +27,75 @@ cd safari-chrome-sync
 ./install.sh
 ```
 
-The first run triggers a macOS prompt asking to let your terminal control
-Safari and Chrome. Approve it, or snapshots come back empty.
+Then grant two macOS permissions. Both are hard walls — nothing here can work
+around either of them.
 
-## Usage
+**1. Automation.** The first run raises a prompt asking to let the app control
+Safari and Chrome. Approve it, or every snapshot comes back empty.
+
+**2. Full Disk Access**, needed for tab groups and bookmarks. *System Settings
+> Privacy & Security > Full Disk Access*, then fully quit and reopen the app.
+
+> Grant it to **whichever app actually runs the command** — Terminal, iTerm, or
+> an editor with a built-in terminal. Granting it to the wrong app is the most
+> common reason this appears broken: everything keeps reporting a permission
+> error even though a permission was clearly granted.
+
+Finally, seed the Chrome import once, with **Chrome quit**:
 
 ```bash
-python3 src/sync.py snapshot            # capture open tabs from both browsers
-python3 src/sync.py status              # what is stored, and what is live now
-python3 src/sync.py restore safari      # reopen the session in Safari
-python3 src/sync.py restore chrome      # reopen the session in Chrome
+python3 src/sync.py bookmarks --groups
+```
+
+## How it works day to day
+
+**Automatic, every 30 minutes, nothing to run:**
+
+- Open tabs are captured from both browsers into `data/tabs.json`.
+- The imported bookmark folders in Chrome are refreshed — but only when the
+  job finds Chrome closed, and only if something actually changed. Chrome
+  rewrites its bookmarks file on exit, so that is the one safe moment.
+
+**On demand, when you want something:**
+
+| Command | Use it when |
+|---|---|
+| `restore chrome` / `restore safari` | You want your session in that browser. Opens a new window, skips anything already open, never closes a tab. |
+| `groups` | You want to see your Safari tab groups. |
+| `open-group "Blog building"` | You want one specific group open in Chrome. |
+| `status` | You want to know what is stored, what is live, and when it last ran. |
+| `bookmarks --groups` | You want the Chrome bookmark folders updated right now rather than waiting for Chrome to be closed. |
+
+Add `--dry-run` to `restore` or `open-group` to see what would open without
+opening anything.
+
+**Nothing in this project ever closes a tab or deletes a bookmark.** Restores
+only add what is missing, and the Chrome bookmarks file is backed up before
+every write.
+
+## What this deliberately does not do
+
+- **macOS only**, Safari and Chrome only.
+- **Bookmarks go one way**, Safari → Chrome. Safari exposes no AppleScript API
+  for creating bookmarks and rewrites its own file on quit, so the reverse
+  cannot be done reliably. This is a Safari limitation, not a shortcut.
+- **History is not synced.** Chrome ships an importer that already does this
+  correctly — see *History* below.
+- **Passwords are not synced.** Doing it would mean writing every credential to
+  disk as plaintext on a schedule. See [docs/passwords.md](docs/passwords.md).
+
+## Command reference
+
+```bash
+python3 src/sync.py snapshot                          # capture open tabs now
+python3 src/sync.py snapshot --auto-bookmarks         # ...and refresh bookmarks
+                                                      #    if Chrome is closed
+python3 src/sync.py status                            # stored vs live
+python3 src/sync.py restore safari                    # reopen session in Safari
+python3 src/sync.py restore chrome                    # reopen session in Chrome
+python3 src/sync.py groups [-v]                       # list tab groups
+python3 src/sync.py open-group NAME [safari|chrome]   # open one tab group
+python3 src/sync.py bookmarks [--groups]              # import into Chrome
 ```
 
 Useful flags:
@@ -45,15 +104,10 @@ Useful flags:
 python3 src/sync.py restore safari --dry-run          # list, open nothing
 python3 src/sync.py restore safari --source chrome    # only Chrome's tabs
 python3 src/sync.py restore chrome --limit 10         # cap how many open
+python3 src/sync.py open-group Numerai --dry-run      # preview a group
 ```
 
 ## Behaviour worth knowing
-
-**Nothing is ever closed.** Restore only opens URLs that are not already open
-in the target browser, so a restore can never lose work in progress.
-
-**Restored tabs land in a new window,** keeping them separate from whatever you
-already had open.
 
 **A closed browser is not treated as an empty one.** If Safari is shut when the
 snapshot runs, its stored session is kept as-is rather than overwritten with
@@ -160,6 +214,38 @@ ranking data. Unlike the bookmarks file — a single JSON blob whose checksum ca
 be verified exactly — a malformed history write fails quietly, degrading
 omnibox suggestions or prompting Chrome to rebuild the file. The built-in
 importer is not worth replacing.
+
+## Troubleshooting
+
+Check what the background job is actually doing first — every run is
+timestamped:
+
+```bash
+tail -20 data/sync.log
+launchctl print gui/$UID/com.safari-chrome-sync | grep -E "runs|last exit"
+```
+
+**Snapshots are empty, or every browser reads as not running.** Automation
+permission was never approved. Re-approve under *System Settings > Privacy &
+Security > Automation*.
+
+**"Cannot read Safari's bookmarks" or tab groups fail, even though Full Disk
+Access is granted.** It is almost certainly granted to the wrong app. It must
+be the app that runs the command, and that app must be fully quit and reopened
+afterwards.
+
+**"Quit Google Chrome first."** Working as intended. Chrome would overwrite the
+import on exit. Quit Chrome, or wait for the background job to do it for you.
+
+**"Browser did not respond … busy or waking from sleep."** A browser resuming
+from sleep can accept an Apple Event and never answer it. The job retries once
+and keeps whatever the other browser returned; the next run normally succeeds.
+This is not a permission problem, and granting more permissions will not fix
+it.
+
+**The snapshot looks old.** Compare the timestamp in `data/sync.log` against
+`status`. The job only runs while you are logged in, so a machine that was
+asleep simply has fewer runs.
 
 ## Uninstall
 
