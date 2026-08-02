@@ -4,7 +4,9 @@ Keep the tabs you are working on available in both Safari and Chrome on macOS.
 
 A background job snapshots your open tabs from both browsers every 30 minutes
 into `data/tabs.json`. One command reopens that session in whichever browser
-you are in, in a window of its own, skipping anything already open.
+you are in, in a window of its own, skipping anything already open. The same
+job keeps the imported bookmark folders current whenever it finds Chrome
+closed.
 
 Safari Tab Groups can be listed and opened in Chrome, and bookmarks imported
 one-way from Safari into Chrome. Passwords and history are intentionally out of
@@ -98,10 +100,18 @@ python3 src/sync.py bookmarks --groups    # also import tab groups as folders
 ```
 
 `--groups` adds a second folder, **Other bookmarks → Safari Tab Groups**, with
-one subfolder per tab group and every tab as a clickable bookmark. This is a
-snapshot taken at import time — changing a tab group in Safari does not update
-these folders until you re-run the command. Use `open-group` when you want the
-current contents instead.
+one subfolder per tab group and every tab as a clickable bookmark.
+
+**These folders keep themselves up to date.** The background job refreshes them
+automatically whenever it runs and finds Chrome closed — which is the only
+moment Chrome will not overwrite the file on its way out. In practice that
+means overnight, or any time you quit Chrome for a while. Run the command by
+hand when you want the update immediately.
+
+Two things stop that from becoming disruptive: the job compares what it would
+write against what is already there and does nothing at all when they match, so
+an idle overnight does not rewrite your bookmarks 16 times; and backups are
+pruned to the 5 most recent.
 
 Safari bookmarks are imported into a single **"Safari"** folder inside Chrome's
 *Other bookmarks* — note that this is not the bookmarks bar, so look under

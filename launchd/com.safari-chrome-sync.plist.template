@@ -10,6 +10,9 @@
         <string>__PYTHON__</string>
         <string>__REPO__/src/sync.py</string>
         <string>snapshot</string>
+        <!-- Refreshes the imported bookmark folders whenever Chrome happens to
+             be closed, which is the only time Chrome will not overwrite them. -->
+        <string>--auto-bookmarks</string>
     </array>
 
     <key>WorkingDirectory</key>

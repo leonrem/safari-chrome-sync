@@ -34,9 +34,40 @@ def cmd_snapshot(args):
             stored = payload["sessions"].get(app, {}).get("tabs", [])
             print("%-14s not running; kept %d stored tabs" % (app, len(stored)))
 
+    if args.auto_bookmarks:
+        _auto_bookmarks()
+
     # Only a total failure is worth a non-zero exit; a partial capture is
     # still a useful snapshot.
     return 1 if failed and not captured else 0
+
+
+def _auto_bookmarks():
+    """Refresh Chrome's imported folders, but only while Chrome is closed.
+
+    Chrome rewrites its bookmarks file on exit, so this is the only moment the
+    import can safely happen unattended. Never fatal: a failure here must not
+    cost us the tab snapshot that already succeeded.
+    """
+    import bookmarks
+
+    if browsers.is_running(browsers.CHROME):
+        print("bookmarks      skipped; Chrome is running")
+        return
+
+    try:
+        result = bookmarks.safari_to_chrome(
+            include_groups=True, skip_if_unchanged=True
+        )
+    except bookmarks.BookmarkError as exc:
+        print("bookmarks      failed: %s" % exc)
+        return
+
+    if result.get("skipped"):
+        print("bookmarks      already up to date")
+    else:
+        print("bookmarks      refreshed %d bookmarks, %d tab groups"
+              % (result["count"], result["groups"]))
 
 
 def cmd_restore(args):
@@ -160,9 +191,10 @@ def main():
     parser = argparse.ArgumentParser(prog="sync.py", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("snapshot", help="capture open tabs to data/tabs.json").set_defaults(
-        func=cmd_snapshot
-    )
+    snapshot = sub.add_parser("snapshot", help="capture open tabs to data/tabs.json")
+    snapshot.add_argument("--auto-bookmarks", action="store_true",
+                          help="also refresh Chrome bookmarks when Chrome is closed")
+    snapshot.set_defaults(func=cmd_snapshot)
 
     restore = sub.add_parser("restore", help="open snapshot tabs that are missing")
     restore.add_argument("target", choices=["safari", "chrome"])

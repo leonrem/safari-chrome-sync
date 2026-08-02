@@ -137,6 +137,53 @@ def _checksum(roots):
     return digest.hexdigest()
 
 
+def _signature_of_planned(folders, loose, groups, include_groups):
+    """Comparable shape of what this run would write."""
+    entries = [(name, tuple((i["name"], i["url"]) for i in items))
+               for name, items in folders]
+    entries += [(None, ((i["name"], i["url"]),)) for i in loose]
+    planned = {IMPORT_FOLDER: tuple(entries)}
+    if include_groups:
+        planned[GROUPS_FOLDER] = tuple(
+            (name, tuple((i["name"], i["url"]) for i in items))
+            for name, items in groups
+        )
+    return planned
+
+
+def _signature_of_existing(other_children):
+    """Same shape, read back from the folders already in Chrome."""
+    existing = {}
+    for top in other_children:
+        if top.get("name") not in (IMPORT_FOLDER, GROUPS_FOLDER):
+            continue
+        entries = []
+        for child in top.get("children", []):
+            if child.get("type") == "folder":
+                entries.append((
+                    child.get("name"),
+                    tuple((g.get("name"), g.get("url"))
+                          for g in child.get("children", [])),
+                ))
+            else:
+                entries.append((None, ((child.get("name"), child.get("url")),)))
+        existing[top["name"]] = tuple(entries)
+    return existing
+
+
+def _prune_backups(keep=5):
+    directory = os.path.dirname(CHROME_BOOKMARKS)
+    prefix = os.path.basename(CHROME_BOOKMARKS) + ".backup-"
+    backups = sorted(
+        (f for f in os.listdir(directory) if f.startswith(prefix)), reverse=True
+    )
+    for stale in backups[keep:]:
+        try:
+            os.remove(os.path.join(directory, stale))
+        except OSError:
+            pass
+
+
 def _chrome_is_running():
     import browsers
 
@@ -157,7 +204,7 @@ def _collect_groups():
     ]
 
 
-def safari_to_chrome(dry_run=False, include_groups=False):
+def safari_to_chrome(dry_run=False, include_groups=False, skip_if_unchanged=False):
     plist = _read_safari()
     folders, loose = _collect_safari(plist)
     total = sum(len(items) for _, items in folders) + len(loose)
@@ -185,6 +232,20 @@ def safari_to_chrome(dry_run=False, include_groups=False):
     roots = chrome["roots"]
     other = roots["other"]
     other.setdefault("children", [])
+
+    # Unattended runs happen every 30 minutes; rewriting an identical file each
+    # time would churn Chrome's bookmarks and pile up backups for no reason.
+    if skip_if_unchanged:
+        planned = _signature_of_planned(folders, loose, groups, include_groups)
+        existing = _signature_of_existing(other["children"])
+        if all(existing.get(k) == v for k, v in planned.items()):
+            return {
+                "count": total,
+                "groups": len(groups),
+                "group_tabs": group_total,
+                "backup": None,
+                "skipped": True,
+            }
 
     # Drop previous imports so re-running replaces rather than duplicates.
     replaced = {IMPORT_FOLDER}
@@ -253,6 +314,7 @@ def safari_to_chrome(dry_run=False, include_groups=False):
 
     backup = "%s.backup-%s" % (CHROME_BOOKMARKS, datetime.now().strftime("%Y%m%d-%H%M%S"))
     shutil.copy2(CHROME_BOOKMARKS, backup)
+    _prune_backups()
 
     tmp = CHROME_BOOKMARKS + ".tmp"
     with open(tmp, "w") as handle:
