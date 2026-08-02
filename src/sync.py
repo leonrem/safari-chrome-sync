@@ -3,6 +3,7 @@
 
 import argparse
 import sys
+from datetime import datetime
 
 import browsers
 import tabs
@@ -15,17 +16,27 @@ ALIASES = {
 
 
 def cmd_snapshot(args):
-    payload, captured = tabs.snapshot()
-    if not captured:
-        print("No browser running; snapshot left unchanged.")
-        return 0
+    # Timestamped so the launchd log shows when each run happened.
+    print("[%s] snapshot" % datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+
+    payload, captured, failed = tabs.snapshot()
     for app, session in captured.items():
         print("%-14s captured %d tabs" % (app, len(session["tabs"])))
-    skipped = [a for a in tabs.BROWSERS if a not in captured]
-    for app in skipped:
+
+    for app, exc in failed.items():
         stored = payload["sessions"].get(app, {}).get("tabs", [])
-        print("%-14s not running; kept %d stored tabs" % (app, len(stored)))
-    return 0
+        kind = ("did not respond in time (busy or waking from sleep)"
+                if isinstance(exc, browsers.AppleScriptTimeout) else str(exc))
+        print("%-14s %s; kept %d stored tabs" % (app, kind, len(stored)))
+
+    for app in tabs.BROWSERS:
+        if app not in captured and app not in failed:
+            stored = payload["sessions"].get(app, {}).get("tabs", [])
+            print("%-14s not running; kept %d stored tabs" % (app, len(stored)))
+
+    # Only a total failure is worth a non-zero exit; a partial capture is
+    # still a useful snapshot.
+    return 1 if failed and not captured else 0
 
 
 def cmd_restore(args):
@@ -185,10 +196,17 @@ def main():
     args = parser.parse_args()
     try:
         return args.func(args)
+    except browsers.AppleScriptTimeout as exc:
+        print("Browser did not respond: %s" % exc, file=sys.stderr)
+        print("The app accepted the request but never answered -- usually it is "
+              "busy or still waking from sleep. Retrying normally works.",
+              file=sys.stderr)
+        return 1
     except browsers.AppleScriptError as exc:
         print("AppleScript error: %s" % exc, file=sys.stderr)
-        print("Grant your terminal permission under System Settings > Privacy & "
-              "Security > Automation.", file=sys.stderr)
+        if "-1743" in str(exc) or "not allowed" in str(exc):
+            print("Grant permission under System Settings > Privacy & Security > "
+                  "Automation.", file=sys.stderr)
         return 1
 
 

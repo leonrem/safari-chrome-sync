@@ -1,6 +1,7 @@
 """AppleScript-backed reads and writes for Safari and Chrome tabs."""
 
 import subprocess
+import time
 
 UNIT = "\x1f"
 RECORD = "\x1e"
@@ -11,20 +12,51 @@ CHROME = "Google Chrome"
 # Safari exposes tab titles as `name`, Chrome as `title`.
 _TITLE_PROPERTY = {SAFARI: "name", CHROME: "title"}
 
+# A browser that is still resuming from sleep can accept an Apple Event and
+# then not answer it. The default Apple Event timeout is around two minutes,
+# which would stall a scheduled run, so a shorter one is set explicitly.
+SCRIPT_TIMEOUT = 20
+
 
 class AppleScriptError(RuntimeError):
     pass
 
 
-def _run(script):
-    result = subprocess.run(
-        ["osascript", "-e", script],
-        capture_output=True,
-        text=True,
-    )
+class AppleScriptTimeout(AppleScriptError):
+    """The app accepted the event but did not answer -- usually busy, not denied."""
+
+
+def _run(script, timeout=SCRIPT_TIMEOUT):
+    wrapped = "with timeout of %d seconds\n%s\nend timeout" % (timeout, script)
+    try:
+        result = subprocess.run(
+            ["osascript", "-e", wrapped],
+            capture_output=True,
+            text=True,
+            timeout=timeout + 10,
+        )
+    except subprocess.TimeoutExpired:
+        raise AppleScriptTimeout("osascript did not return within %ds" % (timeout + 10))
+
     if result.returncode != 0:
-        raise AppleScriptError(result.stderr.strip() or "osascript failed")
+        stderr = result.stderr.strip() or "osascript failed"
+        # -1712 is errAETimeout: delivered but unanswered. Distinct from -1743
+        # (not authorised), which is the one that actually needs a permission fix.
+        if "-1712" in stderr or "timed out" in stderr:
+            raise AppleScriptTimeout(stderr)
+        raise AppleScriptError(stderr)
     return result.stdout
+
+
+def _run_with_retry(script, attempts=2, delay=3):
+    """Retry once on timeout: a browser waking from sleep usually settles quickly."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return _run(script)
+        except AppleScriptTimeout:
+            if attempt == attempts:
+                raise
+            time.sleep(delay)
 
 
 def is_running(app):
@@ -79,7 +111,7 @@ end tell
 
 def read_tabs(app):
     """Return [{window, url, title}] for the app, or [] when it is not running."""
-    raw = _run(_read_script(app))
+    raw = _run_with_retry(_read_script(app))
     tabs = []
     for record in raw.split(RECORD):
         record = record.strip("\n")

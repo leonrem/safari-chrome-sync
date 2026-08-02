@@ -28,13 +28,20 @@ def snapshot():
     sessions = stored.get("sessions", {})
 
     captured = {}
+    failed = {}
     for app in BROWSERS:
-        if not browsers.is_running(app):
-            continue
-        captured[app] = {
-            "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "tabs": browsers.read_tabs(app),
-        }
+        # Each browser is handled independently. One that is busy or wedged
+        # must not discard a good capture from the other, and must not leave
+        # the snapshot unwritten.
+        try:
+            if not browsers.is_running(app):
+                continue
+            captured[app] = {
+                "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "tabs": browsers.read_tabs(app),
+            }
+        except browsers.AppleScriptError as exc:
+            failed[app] = exc
 
     sessions.update(captured)
     payload = {
@@ -47,7 +54,7 @@ def snapshot():
     with open(tmp, "w") as handle:
         json.dump(payload, handle, indent=2)
     os.replace(tmp, SNAPSHOT_PATH)
-    return payload, captured
+    return payload, captured, failed
 
 
 def load():
